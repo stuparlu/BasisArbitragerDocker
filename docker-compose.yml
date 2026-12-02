@@ -1,0 +1,63 @@
+# BasisArbitrager stack. Build the images first with data/build.sh, backend/build.sh, frontend/build.sh (in this folder; versions: <component>/build.env; the build context is the sibling app/ repo).
+# Run: docker compose up -d     UI + API: http://127.0.0.1:8765
+# Settings in docker/.env: DB_CONNECTION_TYPE = sqlite | postgres (backend) with the matching COMPOSE_PROFILES (starts the database service only for postgres), PORT, DOCKER_DIR.
+# Sockets (no TCP between containers): frontend -> backend over `websock`, backend -> postgres over `dbsock`.
+name: basisarbitrager
+
+services:
+  database:                      # PostgreSQL only; with DB_CONNECTION_TYPE=sqlite this service is not started (profile)
+    image: basisarbitrager-data:latest
+    profiles: [postgres]
+    restart: unless-stopped
+    networks: [basisarbitrager]
+    volumes:
+      - db:/var/lib/basisarbitrager
+      - dbsock:/run/basisarbitrager-db
+
+  backend:
+    image: basisarbitrager-backend:latest
+    restart: unless-stopped
+    networks: [basisarbitrager]
+    environment:
+      DB_CONNECTION_TYPE: ${DB_CONNECTION_TYPE}     # sqlite: arb.db in docker/database, no database container; postgres: connects to the database container over dbsock
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}          # optional: first password of the administrator (only used while no admin has one; must be changed at first login). Empty = a random one is written once to the backend log
+    depends_on:
+      database:
+        condition: service_healthy
+        required: false          # absent in sqlite mode
+    volumes:
+      - db:/var/lib/basisarbitrager
+      - db_backups:/app/data/db_backups
+      - dbsock:/run/basisarbitrager-db
+      - websock:/run/basisarbitrager
+
+  frontend:
+    image: basisarbitrager-frontend:latest
+    restart: unless-stopped
+    networks: [basisarbitrager]
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./config/nginx/conf:/etc/nginx/conf:ro
+      - ./config/nginx/certs:/etc/nginx/certs:ro      # empty for now (future TLS)
+      - websock:/run/basisarbitrager
+    ports:
+      - "127.0.0.1:${PORT}:8080"
+
+networks:
+  basisarbitrager:                         # the stack's own bridge network (no TCP is used between containers, see the sockets above)
+    name: basisarbitrager-net
+    driver: bridge
+
+volumes:
+  db:                            # bind-mounted to docker/database/data (arb.db for sqlite, pgdata/ for postgres)
+    driver: local
+    driver_opts: {type: none, o: bind, device: "${DOCKER_DIR}/database/data"}
+  db_backups:                    # bind-mounted to docker/database/backups (sqlite file copies made before a migration)
+    driver: local
+    driver_opts: {type: none, o: bind, device: "${DOCKER_DIR}/database/backups"}
+  websock:                       # nginx -> backend unix socket
+  dbsock:                        # backend -> postgres unix socket, bind-mounted to docker/database/socket (host tools can connect too)
+    driver: local
+    driver_opts: {type: none, o: bind, device: "${DOCKER_DIR}/database/socket"}

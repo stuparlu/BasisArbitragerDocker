@@ -1,0 +1,16 @@
+# --- secrets: runtime settings with the admin password (copy .env.example to .env)
+.env
+
+# --- TLS material mounted into nginx (keep the folder, never commit keys)
+config/nginx/certs/*
+!config/nginx/certs/.gitkeep
+
+# --- bind-mounted database and backups (contents never committed: credentials are stored in plain text)
+database/*/*
+!database/*/.gitkeep
+
+# --- editor / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
