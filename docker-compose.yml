@@ -1,6 +1,6 @@
 # BasisArbitrager stack. Build the images first with app/build.sh (builds all three images from the Dockerfiles in app/<component>/docker/; versions: <component>/docker/build.env).
 # Run: docker compose up -d     UI + API: http://127.0.0.1:8765
-# Settings in docker/.env: DB_CONNECTION_TYPE = sqlite | postgres (backend) with the matching COMPOSE_PROFILES (starts the database service only for postgres), PORT, DOCKER_DIR.
+# Settings in docker/.env: DB_CONNECTION_TYPE = sqlite | postgres (backend) with the matching COMPOSE_PROFILES (starts the database service only for postgres), PORT, DOCKER_DIR (optional; defaults to the folder you run compose from).
 # Sockets (no TCP between containers): frontend -> backend over `websock`, backend -> postgres over `dbsock`.
 name: basisarbitrager
 
@@ -53,11 +53,11 @@ networks:
 volumes:
   db:                            # bind-mounted to docker/database/data (arb.db for sqlite, pgdata/ for postgres)
     driver: local
-    driver_opts: {type: none, o: bind, device: "${DOCKER_DIR}/database/data"}
+    driver_opts: {type: none, o: bind, device: "${DOCKER_DIR:-${PWD}}/database/data"}
   db_backups:                    # bind-mounted to docker/database/backups (sqlite file copies made before a migration)
     driver: local
-    driver_opts: {type: none, o: bind, device: "${DOCKER_DIR}/database/backups"}
+    driver_opts: {type: none, o: bind, device: "${DOCKER_DIR:-${PWD}}/database/backups"}
   websock:                       # nginx -> backend unix socket
   dbsock:                        # backend -> postgres unix socket, bind-mounted to docker/database/socket (host tools can connect too)
     driver: local
-    driver_opts: {type: none, o: bind, device: "${DOCKER_DIR}/database/socket"}
+    driver_opts: {type: none, o: bind, device: "${DOCKER_DIR:-${PWD}}/database/socket"}
