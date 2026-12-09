@@ -1,13 +1,8 @@
-# BasisArbitrager stack. Build the images first with app/build.sh (builds all three images from the Dockerfiles in app/<component>/docker/; versions: <component>/docker/build.env).
-# Run: docker compose up -d     UI + API: http://127.0.0.1:8765
-# Tests (profile `test`, the only profile; everything else always runs): docker compose up tests   builds nothing, runs the image basisarbitrager-tests (app/tests/) after the stack is up
-# Settings in docker/.env: PORT, ADMIN_PASSWORD, DOCKER_DIR (optional; defaults to the folder you run compose from).
-# Sockets (no TCP between containers): frontend -> backend over `websock`, backend -> postgres over `dbsock`.
 name: basisarbitrager
 
 services:
-  database:                      # PostgreSQL only
-    image: basisarbitrager-data:latest
+  database:
+    image: basisarbitrager-data:${VERSION:-latest}
     restart: unless-stopped
     networks: [basisarbitrager]
     volumes:
@@ -15,11 +10,11 @@ services:
       - dbsock:/run/basisarbitrager-db
 
   backend:
-    image: basisarbitrager-backend:latest
+    image: basisarbitrager-backend:${VERSION:-latest}
     restart: unless-stopped
     networks: [basisarbitrager]
     environment:
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}          # optional: first password of the administrator (only used while no admin has one; must be changed at first login). Empty = a random one is written once to the backend log
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     depends_on:
       database:
         condition: service_healthy
@@ -28,7 +23,7 @@ services:
       - websock:/run/basisarbitrager
 
   frontend:
-    image: basisarbitrager-frontend:latest
+    image: basisarbitrager-frontend:${VERSION:-latest}
     restart: unless-stopped
     networks: [basisarbitrager]
     depends_on:
@@ -36,55 +31,20 @@ services:
         condition: service_healthy
     volumes:
       - ./config/nginx/conf:/etc/nginx/conf:ro
-      - ./config/nginx/certs:/etc/nginx/certs:ro      # empty for now (future TLS)
       - websock:/run/basisarbitrager
     ports:
       - "127.0.0.1:${PORT}:8080"
 
-  # ---- profile `test`: docker compose up tests (the profile is enabled by naming the service). The suite empties its database between tests, so it
-  # never gets the stack's database: it runs on the throw-away postgres `tests-db` below (data on tmpfs, own socket volume).
-  tests-db:
-    image: basisarbitrager-data:latest
-    profiles: [test]
-    networks: [basisarbitrager]
-    tmpfs:
-      - /var/lib/basisarbitrager:uid=1000,gid=1000,mode=0700
-    volumes:
-      - testdbsock:/run/basisarbitrager-db
-
-  tests:
-    image: basisarbitrager-tests:latest
-    profiles: [test]
-    restart: "no"
-    networks: [basisarbitrager]
-    environment:
-      TEST_PG_SOCKET_DIR: /run/basisarbitrager-test-db       # the scratch postgres (tests-db), never the `dbsock` of the stack
-      BASISARBITRAGER_TEST_DB: scratch                       # the suite refuses a postgres without this
-      TEST_BASE_URL: http://frontend:8080                    # the live checks (tests/e2e) talk to the running stack like a browser does
-      TEST_ADMIN_USER: ${TEST_ADMIN_USER:-admin}
-      TEST_ADMIN_PASSWORD: ${TEST_ADMIN_PASSWORD:-}          # empty = the live checks are skipped; they create a temporary administrator and put every switch back
-    shm_size: 512m                                           # headless Chromium
-    depends_on:
-      backend:
-        condition: service_healthy
-      frontend:
-        condition: service_started
-      tests-db:
-        condition: service_healthy
-    volumes:
-      - testdbsock:/run/basisarbitrager-test-db
-
 networks:
-  basisarbitrager:                         # the stack's own bridge network (no TCP is used between containers, see the sockets above)
+  basisarbitrager:
     name: basisarbitrager-net
     driver: bridge
 
 volumes:
-  db:                            # bind-mounted to docker/database/data (pgdata/)
+  db:
     driver: local
     driver_opts: {type: none, o: bind, device: "${DOCKER_DIR:-${PWD}}/database/data"}
-  websock:                       # nginx -> backend unix socket
-  testdbsock:                    # tests-db -> tests (scratch postgres socket)
-  dbsock:                        # backend -> postgres unix socket, bind-mounted to docker/database/socket (host tools can connect too)
+  websock:
+  dbsock:
     driver: local
     driver_opts: {type: none, o: bind, device: "${DOCKER_DIR:-${PWD}}/database/socket"}

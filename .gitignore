@@ -14,3 +14,6 @@ database/*/*
 .vscode/
 *.swp
 .DS_Store
+
+# --- the test stack: its runtime settings and TLS material
+test/.env

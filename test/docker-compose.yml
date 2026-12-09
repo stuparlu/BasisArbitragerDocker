@@ -1,0 +1,88 @@
+# BasisArbitrager TEST stack — a clone of the real stack for the test suite, in its own compose project.
+#
+# Why a separate project: nothing here can reach (or damage) the real stack. The database is tmpfs, so it is empty on every start, and the
+# administrator is seeded from TEST_ADMIN_PASSWORD (see .env.example), which the live checks (tests/e2e) log in with.
+#
+# Usage, from this folder (docker/test):
+#   cp .env.example .env          # then fill TEST_ADMIN_PASSWORD
+#   docker compose up -d --wait   # clone: database + backend + frontend, plus tests-db (scratch postgres for the unit suite)
+#   docker compose run --rm --no-deps tests     # backend pytest + jsdom + layout + e2e against the clone
+#   docker compose down           # no -v needed; nothing here is a bind mount
+#
+# The clone serves the UI at http://127.0.0.1:${TEST_PORT} (default 8770). `tests` reaches it as http://frontend:8080 on
+# basis-arbitrager-test-net, exactly like a browser reaching the real stack.
+name: basisarbitrager-test
+
+services:
+  database:                      # PostgreSQL only, tmpfs: always starts empty
+    image: basisarbitrager-data:${VERSION:-latest}
+    networks: [testnet]
+    tmpfs:
+      - /var/lib/basisarbitrager:uid=1000,gid=1000,mode=0700
+    volumes:
+      - teststackdbsock:/run/basisarbitrager-db
+
+  backend:
+    image: basisarbitrager-backend:${VERSION:-latest}
+    networks: [testnet]
+    environment:
+      ADMIN_PASSWORD: ${TEST_ADMIN_PASSWORD:-}     # the clone's administrator: the live checks log in with exactly this value
+    depends_on:
+      database:
+        condition: service_healthy
+    volumes:
+      - teststackdbsock:/run/basisarbitrager-db
+      - testwebsock:/run/basisarbitrager
+
+  frontend:
+    image: basisarbitrager-frontend:${VERSION:-latest}
+    networks: [testnet]
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./config/nginx/conf:/etc/nginx/conf:ro
+      - testwebsock:/run/basisarbitrager
+    ports:
+      - "127.0.0.1:${PORT:-${TEST_PORT:-8770}}:8080"
+
+  # The unit suite empties its database between tests, so it gets its own throw-away postgres, never the clone's database.
+  tests-db:
+    image: basisarbitrager-data:${VERSION:-latest}
+    networks: [testnet]
+    tmpfs:
+      - /var/lib/basisarbitrager:uid=1000,gid=1000,mode=0700
+    volumes:
+      - testdbsock:/run/basisarbitrager-db            # where postgres writes its socket; `tests` mounts the same volume at its own path
+
+  tests:                        # never started by `up`: only `docker compose run --rm --no-deps tests` runs it
+    image: basisarbitrager-tests:${VERSION:-latest}
+    profiles: [suite]
+    restart: "no"
+    networks: [testnet]
+    environment:
+      TEST_PG_SOCKET_DIR: /run/basisarbitrager-test-db       # the scratch postgres above
+      BASISARBITRAGER_TEST_DB: scratch                       # the suite refuses a postgres without this
+      TEST_BASE_URL: http://frontend:8080                    # the clone's nginx
+      TEST_ADMIN_USER: ${TEST_ADMIN_USER:-admin}
+      TEST_ADMIN_PASSWORD: ${TEST_ADMIN_PASSWORD:-}          # empty = the live checks are skipped
+    shm_size: 512m                                           # headless Chromium
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+      tests-db:
+        condition: service_healthy
+    volumes:
+      - testdbsock:/run/basisarbitrager-test-db
+
+networks:
+  testnet:
+    name: basis-arbitrager-test-net
+    driver: bridge
+
+volumes:
+  testwebsock:                   # the clone's nginx -> backend unix socket
+  teststackdbsock:               # the clone's backend -> postgres unix socket (tmpfs data)
+  testdbsock:                    # tests-db -> tests (scratch postgres socket)
