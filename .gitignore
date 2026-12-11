@@ -9,6 +9,12 @@ config/nginx/certs/*
 database/*/*
 !database/*/.gitkeep
 
+# --- log files of the stack and of the clone (runtime output; the folders hold a .gitkeep)
+logs/*
+!logs/.gitkeep
+test/logs/*
+!test/logs/.gitkeep
+
 # --- editor / OS
 .idea/
 .vscode/

@@ -27,12 +27,14 @@ services:
     networks: [testnet]
     environment:
       ADMIN_PASSWORD: ${TEST_ADMIN_PASSWORD:-}     # the clone's administrator: the live checks log in with exactly this value
+      TZ: Europe/Belgrade                          # same clock as the stack, so the log file names and lines match
     depends_on:
       database:
         condition: service_healthy
     volumes:
       - teststackdbsock:/run/basisarbitrager-db
       - testwebsock:/run/basisarbitrager
+      - ./logs:/app/backend/logs                   # docker/test/logs on the host
 
   frontend:
     image: basisarbitrager-frontend:${VERSION:-latest}

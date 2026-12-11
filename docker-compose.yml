@@ -15,12 +15,14 @@ services:
     networks: [basisarbitrager]
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      TZ: Europe/Belgrade                                   # the log files carry local time and are named after its day
     depends_on:
       database:
         condition: service_healthy
     volumes:
       - dbsock:/run/basisarbitrager-db
       - websock:/run/basisarbitrager
+      - logs:/app/backend/logs
 
   frontend:
     image: basisarbitrager-frontend:${VERSION:-latest}
@@ -44,6 +46,9 @@ volumes:
   db:
     driver: local
     driver_opts: {type: none, o: bind, device: "${DOCKER_DIR:-${PWD}}/database/data"}
+  logs:
+    driver: local
+    driver_opts: {type: none, o: bind, device: "${DOCKER_DIR:-${PWD}}/logs"}
   websock:
   dbsock:
     driver: local
